@@ -1,0 +1,63 @@
+name: Go CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  # Запуск второго job только при публикации тега
+  tags:
+    - 'v*'
+
+jobs:
+  # Первый job: проверка кода и запуск тестов
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+    steps:
+      # Шаг 1: Клонирование репозитория
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Шаг 2: Установка Go
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.21'
+
+      # Шаг 3: Проверка кода на ошибки (сборка)
+      - name: Build
+        run: go build -v ./...
+
+      # Шаг 4: Запуск тестов
+      - name: Run Tests
+        run: go test -v ./...
+
+  # Второй job: сборка и публикация Docker-образа
+  publish:
+    name: Build and Push Docker Image
+    runs-on: ubuntu-latest
+    # Этот job запускается только при пуше тега
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: test # Зависит от успешного выполнения тестов
+    steps:
+      # Шаг 1: Клонирование репозитория
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Шаг 2: Вход в DockerHub
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # Шаг 3: Сборка и публикация Docker-образа
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/parcel-service:${{ github.ref_name }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/parcel-service:latest
